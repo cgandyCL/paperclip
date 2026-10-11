@@ -10,6 +10,8 @@ import { queryKeys } from "@/lib/queryKeys";
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -229,8 +231,11 @@ export function NewAgentDialog() {
         )}
       >
         {/* Header */}
+        <DialogDescription className="sr-only">
+          Add a new agent by asking a leader to propose the hire, configuring a runtime yourself, or inviting an external agent.
+        </DialogDescription>
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-border">
-          <span className="text-sm text-muted-foreground">Add a new agent</span>
+          <DialogTitle className="text-sm font-normal text-muted-foreground">Add a new agent</DialogTitle>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -392,6 +397,7 @@ export function NewAgentDialog() {
 
               <Textarea
                 readOnly
+                aria-label="Agent onboarding prompt"
                 value={latestAgentPrompt ?? ""}
                 className="h-(--sz-24rem) resize-y font-mono text-xs"
               />
