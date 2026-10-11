@@ -63,6 +63,16 @@ import { formatCents, formatDate, relativeTime, formatTokens, visibleRunCostUsd 
 import { cn } from "../lib/utils";
 import { describeRunRetryState } from "../lib/runRetryState";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -1971,6 +1981,7 @@ function AgentConfigurePage({
   const navigate = useNavigate();
   const { tab: urlTab } = useParams<{ tab?: string }>();
   const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [revisionToRestore, setRevisionToRestore] = useState<string | null>(null);
 
   const { data: configRevisions } = useQuery({
     queryKey: queryKeys.agents.configRevisions(agent.id),
@@ -2039,7 +2050,7 @@ function AgentConfigurePage({
                         size="sm"
                         variant="outline"
                         className="h-7 px-2.5 text-xs"
-                        onClick={() => rollbackConfig.mutate(revision.id)}
+                        onClick={() => setRevisionToRestore(revision.id)}
                         disabled={rollbackConfig.isPending}
                       >
                         Restore
@@ -2056,6 +2067,29 @@ function AgentConfigurePage({
           </div>
         )}
       </div>
+      <AlertDialog open={revisionToRestore !== null} onOpenChange={(open) => { if (!open) setRevisionToRestore(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Restore this configuration revision?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces the agent's current configuration with revision{" "}
+              <span className="font-mono">{revisionToRestore ? revisionToRestore.slice(0, 8) : ""}</span>.
+              The current configuration is saved as a new revision, so you can roll back again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (revisionToRestore) rollbackConfig.mutate(revisionToRestore);
+                setRevisionToRestore(null);
+              }}
+            >
+              Restore revision
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -4346,6 +4380,7 @@ function KeysTab({ agentId, companyId }: { agentId: string; companyId?: string }
   const [newToken, setNewToken] = useState<string | null>(null);
   const [tokenVisible, setTokenVisible] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [keyToRevoke, setKeyToRevoke] = useState<AgentKey | null>(null);
 
   const { data: keys, isLoading } = useQuery({
     queryKey: queryKeys.agents.keys(agentId),
@@ -4480,7 +4515,7 @@ function KeysTab({ agentId, companyId }: { agentId: string; companyId?: string }
                   variant="ghost"
                   size="sm"
                   className="text-destructive hover:text-destructive text-xs"
-                  onClick={() => revokeKey.mutate(key.id)}
+                  onClick={() => setKeyToRevoke(key)}
                   disabled={revokeKey.isPending}
                 >
                   Revoke
@@ -4511,6 +4546,29 @@ function KeysTab({ agentId, companyId }: { agentId: string; companyId?: string }
           </div>
         </div>
       )}
+      <AlertDialog open={keyToRevoke !== null} onOpenChange={(open) => { if (!open) setKeyToRevoke(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke API key{keyToRevoke ? ` "${keyToRevoke.name}"` : ""}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Any agent or integration using this key loses access immediately. This
+              cannot be undone — you would need to issue a new key.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (keyToRevoke) revokeKey.mutate(keyToRevoke.id);
+                setKeyToRevoke(null);
+              }}
+            >
+              Revoke key
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
