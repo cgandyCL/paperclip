@@ -77,6 +77,12 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogContent: ({ children, className }: { children: ReactNode; className?: string }) => (
     <div className={className}>{children}</div>
   ),
+  DialogTitle: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <h2 className={className}>{children}</h2>
+  ),
+  DialogDescription: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <p className={className}>{children}</p>
+  ),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

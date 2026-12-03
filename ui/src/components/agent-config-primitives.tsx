@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId, isValidElement, cloneElement, type ReactElement } from "react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -87,14 +87,33 @@ export function HintIcon({ text }: { text: string }) {
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+/**
+ * Associates a <label> with its single child control for accessibility.
+ * Generates a stable id (useId) and injects it into the child when the child
+ * doesn't already carry one; `htmlFor` can be passed to target a nested control
+ * explicitly. When children isn't a single element we omit `htmlFor` rather than
+ * leave it dangling.
+ */
+function useAssociatedControl(children: React.ReactNode, htmlFor?: string) {
+  const generatedId = useId();
+  if (htmlFor !== undefined) return { associatedId: htmlFor, control: children };
+  if (isValidElement(children)) {
+    const child = children as ReactElement<{ id?: string }>;
+    if (child.props.id !== undefined) return { associatedId: child.props.id, control: children };
+    return { associatedId: generatedId, control: cloneElement(child, { id: generatedId }) };
+  }
+  return { associatedId: undefined, control: children };
+}
+
+export function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
+  const { associatedId, control } = useAssociatedControl(children, htmlFor);
   return (
     <div>
       <div className="flex items-center gap-1.5 mb-1">
-        <label className="text-xs text-muted-foreground">{label}</label>
+        <label htmlFor={associatedId} className="text-xs text-muted-foreground">{label}</label>
         {hint && <HintIcon text={hint} />}
       </div>
-      {children}
+      {control}
     </div>
   );
 }
@@ -446,14 +465,15 @@ export function ChoosePathButton() {
 /**
  * Label + input rendered on the same line (inline layout for compact fields).
  */
-export function InlineField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function InlineField({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
+  const { associatedId, control } = useAssociatedControl(children, htmlFor);
   return (
     <div className="flex items-center gap-3">
       <div className="flex items-center gap-1.5 shrink-0">
-        <label className="text-xs text-muted-foreground">{label}</label>
+        <label htmlFor={associatedId} className="text-xs text-muted-foreground">{label}</label>
         {hint && <HintIcon text={hint} />}
       </div>
-      <div className="w-24 ml-auto">{children}</div>
+      <div className="w-24 ml-auto">{control}</div>
     </div>
   );
 }

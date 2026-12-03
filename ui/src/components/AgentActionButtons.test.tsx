@@ -188,11 +188,20 @@ describe("AgentActionButtons", () => {
     await flushReact();
 
     const terminateButton = Array.from(document.body.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes("Terminate"));
+      .find((button) => button.textContent?.trim() === "Terminate");
     expect(terminateButton).toBeTruthy();
 
     await act(async () => {
       terminateButton?.click();
+    });
+    await flushReact();
+
+    const confirmTerminate = Array.from(document.body.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Terminate agent");
+    expect(confirmTerminate).toBeTruthy();
+
+    await act(async () => {
+      confirmTerminate?.click();
     });
     await flushReact();
 
@@ -217,9 +226,16 @@ describe("AgentActionButtons", () => {
     await flushReact();
 
     const terminateButton = Array.from(document.body.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes("Terminate"));
+      .find((button) => button.textContent?.trim() === "Terminate");
     await act(async () => {
       terminateButton?.click();
+    });
+    await flushReact();
+
+    const confirmTerminate = Array.from(document.body.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Terminate agent");
+    await act(async () => {
+      confirmTerminate?.click();
     });
     await flushReact();
 
@@ -247,9 +263,16 @@ describe("AgentActionButtons", () => {
     });
     await flushReact();
     const terminateButton = Array.from(document.body.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes("Terminate"));
+      .find((button) => button.textContent?.trim() === "Terminate");
     await act(async () => {
       terminateButton?.click();
+    });
+    await flushReact();
+
+    const confirmTerminate = Array.from(document.body.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Terminate agent");
+    await act(async () => {
+      confirmTerminate?.click();
     });
     await flushReact();
 

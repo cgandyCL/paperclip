@@ -47,6 +47,7 @@ export function AgentIconPicker({ value, onChange, children }: AgentIconPickerPr
       <PopoverContent className="w-72 p-3" align="start">
         <Input
           placeholder="Search icons..."
+          aria-label="Search icons"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mb-2 h-8 text-sm"
@@ -66,6 +67,8 @@ export function AgentIconPicker({ value, onChange, children }: AgentIconPickerPr
                 (value ?? DEFAULT_ICON) === name && "bg-accent ring-1 ring-primary"
               )}
               title={name}
+              aria-label={name}
+              aria-pressed={(value ?? DEFAULT_ICON) === name}
             >
               <Icon className="h-4 w-4" />
             </button>

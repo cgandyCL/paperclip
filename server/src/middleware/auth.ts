@@ -203,20 +203,41 @@ interface ActorMiddlewareOptions {
   resolveSession?: (req: Request) => Promise<BetterAuthSessionResult | null>;
 }
 
+const ALLOW_IMPLICIT_BOARD_FLAG = process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD === "true";
+
+/**
+ * Resolve the implicit local-board actor only when the board has explicitly
+ * opted in to the legacy behaviour.  Without explicit opt-in, unauthenticated
+ * loopback requests get no board elevation (defaults to "none").  When
+ * enabled, the actor carries the same shape the old code always returned so
+ * existing callers are unaffected.  This flag is removed once every caller
+ * from the DUM-3289 migration path has real credentials.
+ */
+function resolveImplicitBoardActor(): Request["actor"] | undefined {
+  if (!ALLOW_IMPLICIT_BOARD_FLAG) return undefined;
+  return {
+    type: "board",
+    userId: "local-board",
+    userName: "Local Board",
+    userEmail: null,
+    isInstanceAdmin: true,
+    source: "local_implicit",
+  };
+}
+
 export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHandler {
   const boardAuth = boardAuthService(db);
   return async (req, _res, next) => {
-    req.actor =
-      opts.deploymentMode === "local_trusted"
-        ? {
-            type: "board",
-            userId: "local-board",
-            userName: "Local Board",
-            userEmail: null,
-            isInstanceAdmin: true,
-            source: "local_implicit",
-          }
-        : { type: "none", source: "none" };
+    // Only grant implicit board access when the opt-in flag is set.
+    // Default (flag absent/false) is "none" so unauthenticated requests
+    // get no elevation — this closes the DUM-3289 auth hole.
+    const implicitBoard =
+      opts.deploymentMode === "local_trusted" && resolveImplicitBoardActor();
+    if (implicitBoard) {
+      req.actor = implicitBoard;
+    } else {
+      req.actor = { type: "none", source: "none" };
+    }
 
     const runIdHeader = req.header("x-paperclip-run-id");
 
