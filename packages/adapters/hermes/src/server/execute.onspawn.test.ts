@@ -162,10 +162,10 @@ describe("hermes-local adapter onSpawn forwarding", () => {
     expect(result.errorMessage).toBe("Hermes exited with code 130");
   });
 
-  it("leaves timeout diagnostics to the heartbeat timeout path", async () => {
+  it("names the run cap when the process is killed at the timeout", async () => {
     vi.mocked(serverUtils.runChildProcess).mockResolvedValueOnce({
-      exitCode: 143,
-      signal: "SIGTERM",
+      exitCode: 130,
+      signal: "SIGINT",
       timedOut: true,
       stdout: "",
       stderr: "",
@@ -176,7 +176,37 @@ describe("hermes-local adapter onSpawn forwarding", () => {
     const { ctx } = makeCtx();
     const result = await execute(ctx as any);
 
-    expect(result.errorMessage).toBeUndefined();
+    // No stdout → no last-line suffix.
+    expect(result.errorMessage).toBe("Timed out after 60s (SIGINT, exit 130)");
+  });
+
+  it("keeps a Python traceback out of the error when the run times out", async () => {
+    // Hermes' SIGINT handler raises KeyboardInterrupt, so the stderr of a
+    // capped run ends in a Python traceback. Its first line matches the
+    // error-line filter in parseHermesOutput and used to replace the
+    // timeout message with "Traceback (most recent call last):".
+    const traceback = [
+      "Traceback (most recent call last):",
+      '  File \"/opt/hermes/cli.py\", line 15850, in _signal_handler_q',
+      "    raise KeyboardInterrupt",
+      "KeyboardInterrupt",
+    ].join("\n");
+
+    vi.mocked(serverUtils.runChildProcess).mockResolvedValueOnce({
+      exitCode: 130,
+      signal: "SIGINT",
+      timedOut: true,
+      stdout: "",
+      stderr: traceback + "\n",
+      pid: null,
+      startedAt: null,
+    });
+
+    const { ctx } = makeCtx();
+    const result = await execute(ctx as any);
+
+    expect(result.errorMessage).toBe("Timed out after 60s (SIGINT, exit 130)");
+    expect(result.errorMessage).not.toContain("Traceback");
   });
 
   it("does not label signal cancellation as a silent nonzero exit", async () => {
