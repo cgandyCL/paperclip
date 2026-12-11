@@ -586,9 +586,18 @@ export async function execute(
     model,
   };
 
-  if (parsed.errorMessage) {
+  if (result.timedOut) {
+    // A cap kill looks like a Python crash (KeyboardInterrupt from the
+    // SIGINT handler) and that traceback must not masquerade as the error.
+    // Append the last meaningful line of output (tool call or status) if any.
+    const lastLine = (parsed.response || "").split("\n").pop().trim();
+    executionResult.errorMessage =
+      lastLine
+        ? `Timed out after ${timeoutSec}s (SIGINT, exit 130) -- ${lastLine}`
+        : `Timed out after ${timeoutSec}s (SIGINT, exit 130)`;
+  } else if (parsed.errorMessage) {
     executionResult.errorMessage = parsed.errorMessage;
-  } else if (!result.timedOut && typeof result.exitCode === "number" && result.exitCode !== 0) {
+  } else if (typeof result.exitCode === "number" && result.exitCode !== 0) {
     executionResult.errorMessage = `Hermes exited with code ${result.exitCode}`;
   }
 
