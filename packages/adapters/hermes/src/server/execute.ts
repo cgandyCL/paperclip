@@ -76,6 +76,92 @@ export function resolveHermesCommand(config: Record<string, unknown>): string {
   return cfgString(config.hermesCommand) || cfgString(config.command) || HERMES_CLI;
 }
 
+// ── Agent run env allowlist ────────────────────────────────────────────────
+// Agent runs get ONLY the variables named here (plus adapter env + the
+// Paperclip runtime vars set below). Everything else in the server's
+// process.env is deliberately dropped: the server may hold secrets (status
+// tokens, provider keys, DB creds) that a spawned agent must never be able
+// to read back out of its own environment. Note we must NOT forward the
+// provider/api-key names Hermes can read from its own config: the server
+// holding one for its own networking does not mean agents are entitled to
+// inherit it. An operator who wants a specific agent to have such a value
+// sets it explicitly via config.env.
+//
+// This list covers what a spawned hermes CLI needs to boot: shell/OS basics,
+// locale + proxy so a proxied or non-C-locale server still runs agents, the
+// encoding vars the Python CLI depends on, non-secret HERMES_* mode flags,
+// and XDG dirs. Keep it deliberately small: when in doubt, leave it out.
+export const ALLOWED_ENV_NAMES: ReadonlyArray<string> = [
+  // Shell / OS basics
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "TZ",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TERM",
+  "NO_COLOR",
+  "PWD",
+  "SHLVL",
+  // Locale
+  "LANG",
+  "LC_ALL",
+  "LC_COLLATE",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "LC_MONETARY",
+  "LC_NUMERIC",
+  "LC_TIME",
+  // Proxy (agent may need outbound network)
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "NO_PROXY",
+  "ALL_PROXY",
+  "all_proxy",
+  // Python CLI encoding
+  "PYTHONIOENCODING",
+  "PYTHONUTF8",
+  "VIRTUAL_ENV",
+  // Hermes runtime (mode flags and dirs only — never secret values)
+  "HERMES_HOME",
+  "HERMES_PROFILE",
+  "HERMES_CONTAINER",
+  "HERMES_DEV",
+  "HERMES_MANAGED_DIR",
+  "HERMES_SESSION_SOURCE",
+  "HERMES_YOLO_MODE",
+  "HERMES_NONINTERACTIVE",
+  "HERMES_IGNORE_USER_CONFIG",
+  "HERMES_IGNORE_RULES",
+  "HERMES_REDACT_SECRETS",
+  "HERMES_SKIP_NODE_BOOTSTRAP",
+  "HERMES_GATEWAY_NO_SUPERVISE",
+  // Editor / XDG dirs
+  "EDITOR",
+  "VISUAL",
+  "XDG_RUNTIME_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_DATA_HOME",
+];
+// Select the inherited vars that are safe to forward to an agent run.
+export function allowlistProcessEnv(
+  source: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of ALLOWED_ENV_NAMES) {
+    const value = source[name];
+    if (typeof value === "string" && value.length > 0) out[name] = value;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Wake-up prompt builder
 // ---------------------------------------------------------------------------
@@ -462,9 +548,13 @@ export async function execute(
   }
 
   // ── Build environment ──────────────────────────────────────────────────
+  // Only allowlist the inherited vars the agent actually needs; all secrets
+  // in the server env (status tokens, provider keys, DB creds) stay out.
+  // Config env (userEnv) and buildPaperclipEnv always merge in on top, and
+  // the explicit Paperclip runtime vars below are authoritative.
   const userEnv = config.env as Record<string, string> | undefined;
   const env: Record<string, string> = {
-    ...(process.env as Record<string, string>),
+    ...allowlistProcessEnv(),
     ...(userEnv && typeof userEnv === "object" ? userEnv : {}),
     ...buildPaperclipEnv(ctx.agent),
   };
