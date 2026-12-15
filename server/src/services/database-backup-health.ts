@@ -54,6 +54,38 @@ function alertFileCandidates(opts: InspectDatabaseBackupHealthOptions) {
   ].filter((value): value is string => Boolean(value)))];
 }
 
+/**
+ * Cache wrapper: calls the sync function once and returns the cached result
+ * for subsequent calls within `ttlMs`.
+ *
+ * The backup dir is large (112 GB, 150+ files). A synchronous health check
+ * on every /api/health request can stall the event loop when disk I/O is
+ * saturated by pg_dump (each backup is ~800 MB). The health check is
+ * read-only and the backup status does not change between requests, so a
+ * short TTL cache is safe.
+ */
+function cachedHealthSync<T extends (...args: unknown[]) => DatabaseBackupHealthStatus>(
+  fn: T,
+  ttlMs: number,
+): T & { _ttl: number } {
+  let value: DatabaseBackupHealthStatus | undefined;
+  let expiredAt = 0;
+  return ((...args: Parameters<T>) => {
+    const now = Date.now();
+    if (value && now < expiredAt) return value;
+    value = fn(...args);
+    expiredAt = now + ttlMs;
+    return value;
+  }) as T & { _ttl: number };
+}
+
+/**
+ * Health check cache TTL -- 5 seconds avoids repeated sync I/O on a large
+ * (112 GB, 150+ file) backup dir while still catching stale backups within
+ * one heartbeat interval.
+ */
+const HEALTH_CACHE_TTL_MS = 5_000;
+
 function readLastFailure(alertFiles: string[]) {
   const failures = alertFiles
     .filter((alertFile) => existsSync(alertFile))
@@ -102,7 +134,7 @@ function findLatestBackup(backupDir: string, nowMs: number) {
   };
 }
 
-export function inspectDatabaseBackupHealth(
+function _inspectDatabaseBackupHealth(
   opts: InspectDatabaseBackupHealthOptions,
 ): DatabaseBackupHealthStatus {
   const warnings: DatabaseBackupHealthWarning[] = [];
@@ -151,3 +183,5 @@ export function inspectDatabaseBackupHealth(
     warnings,
   };
 }
+
+export const inspectDatabaseBackupHealth = cachedHealthSync(_inspectDatabaseBackupHealth, HEALTH_CACHE_TTL_MS);
