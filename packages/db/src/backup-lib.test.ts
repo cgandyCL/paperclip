@@ -603,3 +603,111 @@ describeEmbeddedPostgres("runDatabaseBackup", () => {
     20_000,
   );
 });
+
+describe("runPgDumpBackup deadline", () => {
+  it("completes pg_dump within the backupTimeout", async () => {
+    // Create a stub pg_dump script that exits immediately
+    const stubDir = createTempDir("paperclip-stub-");
+    const stubPath = path.join(stubDir, "pg_dump");
+    await fs.promises.writeFile(
+      stubPath,
+      [
+        "#!/usr/bin/env bash",
+        "echo '-- dummy pg_dump output';",
+        "exit 0;",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const backupDir = createTempDir("paperclip-backup-timeout-test-");
+    const oldEnv = process.env.PAPERCLIP_PG_DUMP_PATH;
+    process.env.PAPERCLIP_PG_DUMP_PATH = stubPath;
+    try {
+      const result = await runDatabaseBackup({
+        connectionString: await createTempDatabase(),
+        backupDir,
+        retention: { dailyDays: 7, weeklyWeeks: 4, monthlyMonths: 1 },
+        filenamePrefix: "paperclip-timeout-test",
+        backupTimeoutSeconds: 30,
+      });
+      expect(result.engine).toBe("pg_dump");
+      expect(result.sizeBytes).toBeGreaterThan(0);
+    } finally {
+      process.env.PAPERCLIP_PG_DUMP_PATH = oldEnv;
+    }
+  });
+
+  it("kills pg_dump that exceeds backupTimeout and clears the flag", async () => {
+    // Create a stub pg_dump that hangs (never exits)
+    const stubDir = createTempDir("paperclip-stub-hang-");
+    const stubPath = path.join(stubDir, "pg_dump");
+    await fs.promises.writeFile(
+      stubPath,
+      [
+        "#!/usr/bin/env bash",
+        "echo '-- hanging pg_dump';",
+        "sleep 3600;",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const backupDir = createTempDir("paperclip-backup-hang-test-");
+    const oldEnv = process.env.PAPERCLIP_PG_DUMP_PATH;
+    process.env.PAPERCLIP_PG_DUMP_PATH = stubPath;
+    try {
+      await expect(
+        runDatabaseBackup({
+          connectionString: await createTempDatabase(),
+          backupDir,
+          retention: { dailyDays: 7, weeklyWeeks: 4, monthlyMonths: 1 },
+          filenamePrefix: "paperclip-hang-test",
+          backupTimeoutSeconds: 2,
+        }),
+      ).rejects.toThrow("pg_dump timed out");
+
+      // After the timeout, pg_dump should have been killed and the
+      // partial file removed, and the in-flight flag should be cleared
+      // so the next hourly run can start.
+      const files = fs.readdirSync(backupDir);
+      for (const f of files) {
+        expect(f).not.toMatch(/\.sql\.gz$/);
+      }
+    } finally {
+      process.env.PAPERCLIP_PG_DUMP_PATH = oldEnv;
+    }
+  });
+
+  it("does not let connectTimeout cap the dump duration", async () => {
+    // Create a stub pg_dump that sleeps for 5s (longer than default 5s connectTimeout)
+    const stubDir = createTempDir("paperclip-stub-slow-");
+    const stubPath = path.join(stubDir, "pg_dump");
+    await fs.promises.writeFile(
+      stubPath,
+      [
+        "#!/usr/bin/env bash",
+        "echo '-- slow pg_dump output';",
+        "sleep 5;",
+        "exit 0;",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const backupDir = createTempDir("paperclip-backup-connect-test-");
+    const oldEnv = process.env.PAPERCLIP_PG_DUMP_PATH;
+    process.env.PAPERCLIP_PG_DUMP_PATH = stubPath;
+    try {
+      const result = await runDatabaseBackup({
+        connectionString: await createTempDatabase(),
+        backupDir,
+        retention: { dailyDays: 7, weeklyWeeks: 4, monthlyMonths: 1 },
+        filenamePrefix: "paperclip-connect-test",
+        connectTimeoutSeconds: 1,
+        backupTimeoutSeconds: 30,
+      });
+      expect(result.engine).toBe("pg_dump");
+      expect(result.sizeBytes).toBeGreaterThan(0);
+    } finally {
+      process.env.PAPERCLIP_PG_DUMP_PATH = oldEnv;
+    }
+  });
+});

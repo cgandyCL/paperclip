@@ -855,6 +855,7 @@ async function startServerWithDatabaseTeardown(
           backupFile: result.backupFile,
           sizeBytes: result.sizeBytes,
           prunedCount: result.prunedCount,
+          engine: result.engine,
           backupDir: config.databaseBackupDir,
           retention,
           trigger,
