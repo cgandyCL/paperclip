@@ -17,6 +17,12 @@ export type RunDatabaseBackupOptions = {
   connectionString: string;
   backupDir: string;
   retention: BackupRetentionPolicy;
+  /**
+   * Total wall-clock deadline for pg_dump (seconds). Defaults to 900 (15
+   * minutes). Separate from connectTimeoutSeconds, which only controls
+   * PostgreSQL connection retries.
+   */
+  backupTimeoutSeconds?: number;
   filenamePrefix?: string;
   connectTimeoutSeconds?: number;
   /**
@@ -34,6 +40,7 @@ export type RunDatabaseBackupResult = {
   backupFile: string;
   sizeBytes: number;
   prunedCount: number;
+  engine: "pg_dump" | "javascript";
 };
 
 export type RunDatabaseRestoreOptions = {
@@ -321,6 +328,7 @@ async function runPgDumpBackup(opts: {
   connectionString: string;
   backupFile: string;
   connectTimeout: number;
+  backupTimeout: number;
 }): Promise<void> {
   const pgDumpBin = process.env.PAPERCLIP_PG_DUMP_PATH || "pg_dump";
   const child = spawn(
@@ -346,10 +354,25 @@ async function runPgDumpBackup(opts: {
     throw new Error("pg_dump did not expose stdout");
   }
 
-  await Promise.all([
-    pipeline(child.stdout, createGzip(), createWriteStream(opts.backupFile)),
-    waitForChildExit(child, pgDumpBin),
+  const dumpPromise = Promise.race([
+    Promise.all([
+      pipeline(child.stdout, createGzip(), createWriteStream(opts.backupFile)),
+      waitForChildExit(child, pgDumpBin),
+    ]),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("pg_dump timed out")), opts.backupTimeout * 1000),
+    ),
   ]);
+
+  try {
+    await dumpPromise;
+  } catch (error) {
+    if (child.exitCode == null) {
+      child.kill("SIGTERM");
+      try { await waitForChildExit(child, pgDumpBin); } catch { /* ignore */ }
+    }
+    throw error;
+  }
 }
 
 async function restoreWithPsql(opts: RunDatabaseRestoreOptions, connectTimeout: number): Promise<void> {
@@ -528,6 +551,7 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
   const filenamePrefix = opts.filenamePrefix ?? "paperclip";
   const retention = opts.retention;
   const connectTimeout = Math.max(1, Math.trunc(opts.connectTimeoutSeconds ?? 5));
+  const backupTimeout = Math.max(5, Math.trunc(opts.backupTimeoutSeconds ?? 900));
   const backupEngine = opts.backupEngine ?? "auto";
   let effectiveBackupEngine = backupEngine;
   const canUsePgDump = !hasBackupTransforms(opts);
@@ -554,6 +578,7 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
           connectionString: opts.connectionString,
           backupFile,
           connectTimeout,
+          backupTimeout,
         });
         await writer.abort();
         const sizeBytes = statSync(backupFile).size;
@@ -562,6 +587,7 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
           backupFile,
           sizeBytes,
           prunedCount,
+          engine: "pg_dump",
         };
       } catch (error) {
         if (existsSync(backupFile)) {
@@ -1033,6 +1059,7 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
       backupFile,
       sizeBytes,
       prunedCount,
+      engine: "javascript",
     };
   } catch (error) {
     await writer.abort();
