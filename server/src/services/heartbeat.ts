@@ -19352,10 +19352,11 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
       companyId: string,
       agentId?: string,
       limit?: number,
-      options: { summary?: boolean } = {},
+      options: { summary?: boolean; offset?: number } = {},
     ) => {
       const safeForLegacyEncoding = await hasUnsafeTextProjectionDatabase();
       const summary = options.summary === true;
+      const offset = options.offset ? Math.max(0, Math.floor(options.offset)) : 0;
       const query = db
         .select(
           summary
@@ -19381,9 +19382,13 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
             ? and(eq(heartbeatRuns.companyId, companyId), eq(heartbeatRuns.agentId, agentId))
             : eq(heartbeatRuns.companyId, companyId),
         )
-        .orderBy(desc(heartbeatRuns.createdAt));
+        // createdAt desc keeps the list newest-first; id desc breaks ties so
+        // paging never repeats or skips rows created in the same instant.
+        .orderBy(desc(heartbeatRuns.createdAt), desc(heartbeatRuns.id))
+        .limit(limit && limit > 0 ? limit : 200)
+        .offset(offset);
 
-      const rows = limit ? await query.limit(limit) : await query;
+      const rows = await query;
       return rows.map((row) => {
         const {
           contextIssueId,

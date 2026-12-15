@@ -5050,9 +5050,19 @@ export function agentRoutes(
     assertCompanyAccess(req, companyId);
     const agentId = req.query.agentId as string | undefined;
     const limitParam = req.query.limit as string | undefined;
-    const limit = limitParam ? Math.max(1, Math.min(1000, parseInt(limitParam, 10) || 200)) : undefined;
+    const offsetParam = req.query.offset as string | undefined;
+    // Default limit 200 when omitted; clamp to [1..1000].
+    const limit = limitParam
+      ? Math.max(1, Math.min(1000, parseInt(limitParam, 10) || 200))
+      : 200;
+    // Offset must be a non-negative integer; invalid or negative resets to 0.
+    const offset = offsetParam
+      ? (Number.isFinite(Number(offsetParam)) && Number(offsetParam) >= 0
+          ? Math.floor(Number(offsetParam))
+          : 0)
+      : 0;
     const summary = req.query.summary === "true" || req.query.summary === "1";
-    const runs = await heartbeat.list(companyId, agentId, limit, { summary });
+    const runs = await heartbeat.list(companyId, agentId, limit, { summary, offset });
     res.json(await Promise.all(runs.map((run) => runRedactions.redactForRun(companyId, run.id, run))));
   });
 

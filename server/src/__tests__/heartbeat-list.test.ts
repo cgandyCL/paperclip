@@ -280,6 +280,179 @@ describeEmbeddedPostgres("heartbeat list", () => {
     expect((result?.stdout as string).length).toBeLessThan(oversizedStdout.length);
     expect(result).not.toHaveProperty("nestedHuge");
   });
+  describe("offset pagination", () => {
+    it("returns exactly the right page of runs when offset and limit are used", async () => {
+      const companyId = randomUUID();
+      const agentId = randomUUID();
+
+      await db.insert(companies).values({
+        id: companyId,
+        name: "Paperclip",
+        issuePrefix: `T${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+        requireBoardApprovalForNewAgents: false,
+      });
+
+      await db.insert(agents).values({
+        id: agentId,
+        companyId,
+        name: "CodexCoder",
+        role: "engineer",
+        status: "running",
+        adapterType: "codex_local",
+        adapterConfig: {},
+        runtimeConfig: {},
+        permissions: {},
+      });
+
+      // Insert 5 runs (older first so createdAt is distinct).
+      const runIds: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const id = randomUUID();
+        runIds.push(id);
+        await db.insert(heartbeatRuns).values({
+          id,
+          companyId,
+          agentId,
+          invocationSource: "assignment",
+          status: "succeeded",
+          createdAt: new Date(`2026-01-01T00:00:${(i + 1).toString().padStart(2, "0")}Z`),
+        });
+      }
+
+      // Page 1: limit 2, offset 0 -> rows 1-2 (most recent)
+      const page1 = await heartbeatService(db).list(companyId, agentId, 2, { offset: 0 });
+      expect(page1).toHaveLength(2);
+      expect(page1.map((r) => r.id)).toContain(runIds[4]);
+      expect(page1.map((r) => r.id)).toContain(runIds[3]);
+
+      // Page 2: limit 2, offset 2 -> rows 3-4
+      const page2 = await heartbeatService(db).list(companyId, agentId, 2, { offset: 2 });
+      expect(page2).toHaveLength(2);
+      expect(page2.map((r) => r.id)).toContain(runIds[2]);
+      expect(page2.map((r) => r.id)).toContain(runIds[1]);
+
+      // Page 3: limit 2, offset 4 -> row 5 (only 1 row remains)
+      const page3 = await heartbeatService(db).list(companyId, agentId, 2, { offset: 4 });
+      expect(page3).toHaveLength(1);
+      expect(page3[0]!.id).toBe(runIds[0]);
+
+      // Offset beyond total -> empty
+      const overflow = await heartbeatService(db).list(companyId, agentId, 2, { offset: 5 });
+      expect(overflow).toHaveLength(0);
+    });
+
+    it("defaults to a 200-limit when limit is omitted", async () => {
+      const companyId = randomUUID();
+      const agentId = randomUUID();
+
+      await db.insert(companies).values({
+        id: companyId,
+        name: "Paperclip",
+        issuePrefix: `T${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+        requireBoardApprovalForNewAgents: false,
+      });
+
+      await db.insert(agents).values({
+        id: agentId,
+        companyId,
+        name: "CodexCoder",
+        role: "engineer",
+        status: "running",
+        adapterType: "codex_local",
+        adapterConfig: {},
+        runtimeConfig: {},
+        permissions: {},
+      });
+
+      // Insert 3 runs.
+      for (let i = 0; i < 3; i++) {
+        await db.insert(heartbeatRuns).values({
+          id: randomUUID(),
+          companyId,
+          agentId,
+          invocationSource: "assignment",
+          status: "succeeded",
+          createdAt: new Date(`2026-01-01T00:00:${(i + 1).toString().padStart(2, "0")}Z`),
+        });
+      }
+
+      const all = await heartbeatService(db).list(companyId, agentId, undefined, { offset: 0 });
+      expect(all).toHaveLength(3);
+
+      const withLimit5 = await heartbeatService(db).list(companyId, agentId, 5, { offset: 0 });
+      expect(withLimit5).toHaveLength(3);
+    });
+
+    it("orders by id as tiebreak when createdAt is equal", async () => {
+      const companyId = randomUUID();
+      const agentId = randomUUID();
+
+      await db.insert(companies).values({
+        id: companyId,
+        name: "Paperclip",
+        issuePrefix: `T${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+        requireBoardApprovalForNewAgents: false,
+      });
+
+      await db.insert(agents).values({
+        id: agentId,
+        companyId,
+        name: "CodexCoder",
+        role: "engineer",
+        status: "running",
+        adapterType: "codex_local",
+        adapterConfig: {},
+        runtimeConfig: {},
+        permissions: {},
+      });
+
+      const runA = randomUUID();
+      const runB = randomUUID();
+      const runC = randomUUID();
+      const sameTime = new Date("2026-06-15T12:00:00Z");
+
+      await db.insert(heartbeatRuns).values({
+        id: runA,
+        companyId,
+        agentId,
+        invocationSource: "assignment",
+        status: "succeeded",
+        createdAt: sameTime,
+      });
+      await db.insert(heartbeatRuns).values({
+        id: runB,
+        companyId,
+        agentId,
+        invocationSource: "assignment",
+        status: "succeeded",
+        createdAt: sameTime,
+      });
+      await db.insert(heartbeatRuns).values({
+        id: runC,
+        companyId,
+        agentId,
+        invocationSource: "assignment",
+        status: "succeeded",
+        createdAt: sameTime,
+      });
+
+      // Same createdAt on all three, so the id tiebreak decides the order:
+      // descending uuid (byte order, which matches lowercase-hex string order).
+      const runs = await heartbeatService(db).list(companyId, agentId, 10, { offset: 0 });
+      expect(runs).toHaveLength(3);
+      const expected = [runA, runB, runC].sort().reverse();
+      expect(runs.map((r) => r.id)).toEqual(expected);
+
+      // Paging across the tie rows must not repeat or skip any run.
+      const paged: string[] = [];
+      for (let page = 0; page < 3; page++) {
+        const slice = await heartbeatService(db).list(companyId, agentId, 1, { offset: page });
+        paged.push(...slice.map((r) => r.id));
+      }
+      expect(paged).toEqual(expected);
+    });
+  });
+
 });
 
 describe("heartbeat run event payload bounding", () => {

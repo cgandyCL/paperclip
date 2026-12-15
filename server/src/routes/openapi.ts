@@ -4455,12 +4455,24 @@ registry.registerPath({
 
 // ─── Heartbeat runs ──────────────────────────────────────────────────────────
 
+const heartbeatRunsListQuerySchema = z.object({
+  agentId: z.string().optional(),
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+  summary: z.enum(["true", "1"]).optional(),
+}).strict();
+
 registry.registerPath({
   method: "get",
   path: "/api/companies/{companyId}/heartbeat-runs",
   tags: ["runs"],
   summary: "List heartbeat runs for a company",
-  request: { params: z.object({ companyId: z.string() }) },
+  description:
+    "Pages newest-first by (createdAt, id). limit defaults to 200 and is capped at 1000; offset skips that many runs and must be a non-negative integer.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    query: heartbeatRunsListQuerySchema,
+  },
   responses: { 200: r.ok(), 401: r.unauthorized },
 });
 
