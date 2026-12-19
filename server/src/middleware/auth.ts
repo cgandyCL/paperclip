@@ -203,8 +203,6 @@ interface ActorMiddlewareOptions {
   resolveSession?: (req: Request) => Promise<BetterAuthSessionResult | null>;
 }
 
-const ALLOW_IMPLICIT_BOARD_FLAG = process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD === "true";
-
 /**
  * Resolve the implicit local-board actor only when the board has explicitly
  * opted in to the legacy behaviour.  Without explicit opt-in, unauthenticated
@@ -214,7 +212,7 @@ const ALLOW_IMPLICIT_BOARD_FLAG = process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOA
  * from the DUM-3289 migration path has real credentials.
  */
 function resolveImplicitBoardActor(): Request["actor"] | undefined {
-  if (!ALLOW_IMPLICIT_BOARD_FLAG) return undefined;
+  if (process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD !== "true") return undefined;
   return {
     type: "board",
     userId: "local-board",
