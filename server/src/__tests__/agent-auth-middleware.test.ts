@@ -154,6 +154,7 @@ describe("agent auth middleware", () => {
   const originalSecret = process.env.PAPERCLIP_AGENT_JWT_SECRET;
   const originalTtl = process.env.PAPERCLIP_AGENT_JWT_TTL_SECONDS;
   const originalInstanceId = process.env.PAPERCLIP_INSTANCE_ID;
+  const originalAllowImplicit = process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD;
 
   beforeEach(() => {
     process.env.PAPERCLIP_AGENT_JWT_SECRET = "auth-middleware-secret";
@@ -161,6 +162,8 @@ describe("agent auth middleware", () => {
     // Pin the control-plane instance so mint/verify (and the hand-crafted
     // legacy token helper) all derive keys under the "default" live instance.
     delete process.env.PAPERCLIP_INSTANCE_ID;
+    // Default: implicit local board is OFF (security-hardened).
+    delete process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD;
   });
 
   afterEach(() => {
@@ -170,9 +173,12 @@ describe("agent auth middleware", () => {
     else process.env.PAPERCLIP_AGENT_JWT_TTL_SECONDS = originalTtl;
     if (originalInstanceId === undefined) delete process.env.PAPERCLIP_INSTANCE_ID;
     else process.env.PAPERCLIP_INSTANCE_ID = originalInstanceId;
+    if (originalAllowImplicit === undefined) delete process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD;
+    else process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD = originalAllowImplicit;
   });
 
-  it("keeps header-less local requests as the implicit board actor with their run id", async () => {
+  it("keeps header-less local requests as the implicit board actor with their run id when the opt-in flag is set", async () => {
+    process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD = "true";
     const runId = randomUUID();
     const { db } = createDbState({ agent: { id: randomUUID(), companyId: randomUUID() } });
 
@@ -182,6 +188,18 @@ describe("agent auth middleware", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ type: "board", userId: "local-board", runId });
+  });
+
+  it("assigns type none to header-less local requests when the opt-in flag is not set", async () => {
+    const { db } = createDbState({ agent: { id: randomUUID(), companyId: randomUUID() } });
+
+    const res = await request(createApp(db, "local_trusted"))
+      .get("/actor")
+      .set("X-Paperclip-Run-Id", randomUUID());
+
+    expect(res.status).toBe(200);
+    expect(res.body.type).toBe("none");
+    expect(res.body.source).toBe("none");
   });
 
   it.each([
