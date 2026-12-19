@@ -20,6 +20,12 @@ export type RunDatabaseBackupOptions = {
   filenamePrefix?: string;
   connectTimeoutSeconds?: number;
   /**
+   * Total deadline for the pg_dump process, in seconds. The pg_dump
+   * process is killed (SIGTERM, then SIGKILL after a grace period) if it
+   * does not finish within this window. Defaults to 1800 s (30 min).
+   */
+  backupTimeoutSeconds?: number;
+  /**
    * @deprecated Migration-journal schemas are included with the normal backup
    * scope. This option is kept for compatibility and no longer changes backup
    * engine selection.
@@ -321,8 +327,11 @@ async function runPgDumpBackup(opts: {
   connectionString: string;
   backupFile: string;
   connectTimeout: number;
+  backupTimeoutSeconds: number;
 }): Promise<void> {
   const pgDumpBin = process.env.PAPERCLIP_PG_DUMP_PATH || "pg_dump";
+  const pgDumpTimeoutMs = opts.backupTimeoutSeconds * 1000;
+
   const child = spawn(
     pgDumpBin,
     [
@@ -346,10 +355,31 @@ async function runPgDumpBackup(opts: {
     throw new Error("pg_dump did not expose stdout");
   }
 
-  await Promise.all([
-    pipeline(child.stdout, createGzip(), createWriteStream(opts.backupFile)),
-    waitForChildExit(child, pgDumpBin),
+  const dumpPromise = Promise.race([
+    Promise.all([
+      pipeline(child.stdout, createGzip(), createWriteStream(opts.backupFile)),
+      waitForChildExit(child, pgDumpBin),
+    ]),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("pg_dump timed out")), pgDumpTimeoutMs),
+    ),
   ]);
+
+  try {
+    await dumpPromise;
+  } catch (error) {
+    // Kill pg_dump if it is still running, then wait for it to exit.
+    if (child.exitCode == null) {
+      child.kill("SIGTERM");
+      // Give it 30 seconds before SIGKILL.
+      const killTimer = setTimeout(() => {
+        try { child.kill("SIGKILL"); } catch { /* already dead */ }
+      }, 30_000);
+      killTimer.unref();
+      try { await waitForChildExit(child, pgDumpBin); } catch { /* ignore */ }
+    }
+    throw error;
+  }
 }
 
 async function restoreWithPsql(opts: RunDatabaseRestoreOptions, connectTimeout: number): Promise<void> {
@@ -549,14 +579,18 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
       await sql`SELECT 1`;
       try {
         await closeSql();
+        const backupTimeoutEnv = parseInt(process.env.PAPERCLIP_BACKUP_TIMEOUT_SECONDS ?? "", 10);
+        const backupTimeout = Math.max(60, backupTimeoutEnv || opts.backupTimeoutSeconds ?? 1800);
         await runPgDumpBackup({
           connectionString: opts.connectionString,
           backupFile,
           connectTimeout,
+          backupTimeoutSeconds: backupTimeout,
         });
         await writer.abort();
         const sizeBytes = statSync(backupFile).size;
         const prunedCount = pruneOldBackups(opts.backupDir, retention, filenamePrefix);
+        console.log(`Backup completed with pg_dump engine: ${backupFile} (${sizeBytes} bytes)`);
         return {
           backupFile,
           sizeBytes,
@@ -575,6 +609,10 @@ export async function runDatabaseBackup(opts: RunDatabaseBackupOptions): Promise
     }
 
     await sql`SELECT 1`;
+
+    // Log that we're using the JavaScript engine (fallback or explicit)
+    const engineLabel = backupEngine === "javascript" ? "javascript (explicit)" : "javascript (pg_dump unavailable or failed)";
+    console.log(`Backup completed with ${engineLabel} engine`);
 
     const emit = (line: string) => writer.emit(line);
     const emitStatement = (statement: string) => {

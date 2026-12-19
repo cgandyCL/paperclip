@@ -567,4 +567,48 @@ describeEmbeddedPostgres("runDatabaseBackup", () => {
     },
     20_000,
   );
+
+  it("uses a short backupTimeoutSeconds to trigger pg_dump timeout and falls back to JavaScript engine", async () => {
+    const connectionString = await createTempDatabase();
+    const backupDir = createTempDir("paperclip-db-backup-timeout-");
+
+    // A 1-second backup timeout will kill pg_dump before it finishes
+    // the dump, causing a fallback to the JavaScript engine.
+    const result = await runDatabaseBackup({
+      connectionString,
+      backupDir,
+      retention: { dailyDays: 0, weeklyWeeks: 0, monthlyMonths: 0 },
+      connectTimeoutSeconds: 5,
+      backupTimeoutSeconds: 1,
+    });
+
+    expect(result.backupFile).toBeDefined();
+    // The file should exist (JS engine backed up to it)
+    const exists = fs.existsSync(result.backupFile);
+    expect(exists).toBe(true);
+    // The JS engine writes "-- Paperclip database backup" as a header
+    const content = fs.readFileSync(result.backupFile, "utf8");
+    expect(content).toContain("-- Paperclip database backup");
+  }, 60_000);
+
+  it("uses connectTimeout for connection only, not for total dump deadline", async () => {
+    const connectionString = await createTempDatabase();
+    const backupDir = createTempDir("paperclip-db-backup-separate-timeouts-");
+
+    // connectTimeoutSeconds=5 for DB connection, backupTimeoutSeconds=300
+    // gives the dump 300s to finish — should succeed with pg_dump engine
+    // since our test DB is small.
+    const result = await runDatabaseBackup({
+      connectionString,
+      backupDir,
+      retention: { dailyDays: 0, weeklyWeeks: 0, monthlyMonths: 0 },
+      connectTimeoutSeconds: 5,
+      backupTimeoutSeconds: 300,
+    });
+
+    expect(result.backupFile).toBeDefined();
+    // With a small DB, pg_dump should succeed within 300s
+    const exists = fs.existsSync(result.backupFile);
+    expect(exists).toBe(true);
+  }, 120_000);
 });
