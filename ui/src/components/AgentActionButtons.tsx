@@ -213,6 +213,8 @@ export function AgentActionButtons({
   const { pushToast } = useToastActions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [pauseConfirmOpen, setPauseConfirmOpen] = useState(false);
+  const [terminateConfirmOpen, setTerminateConfirmOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const pendingNavigationChangesRef = useRef(hasPendingNavigationChanges);
   const beforeNavigateRef = useRef(onBeforeNavigate);
   const agentActionStartedDirtyRef = useRef(false);
@@ -337,6 +339,7 @@ export function AgentActionButtons({
       onActionError?.(null);
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.runtimeState(agent.id) });
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.taskSessions(agent.id) });
+      pushToast({ title: "Sessions reset", body: `${agent.name} will start fresh on its next run.`, tone: "success" });
     },
     onError: (err) => {
       reportError(err instanceof Error ? err.message : "Failed to reset session");
@@ -403,6 +406,48 @@ export function AgentActionButtons({
           </AlertDialogContent>
         </AlertDialog>
       )}
+      <AlertDialog open={resetConfirmOpen} onOpenChange={setResetConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset sessions for {agent.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This discards the agent's saved runtime and task session state. Its
+              next run starts fresh with no prior conversation context. This cannot
+              be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => resetTaskSession.mutate()}>
+              Reset sessions
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={terminateConfirmOpen} onOpenChange={setTerminateConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Terminate {agent.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Terminating stops the agent and removes it from the active roster. Its
+              history is retained, but it can no longer be assigned work or run. This
+              cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (onTerminateSuccess && !confirmNavigationStart(agentActionStartedDirtyRef)) return;
+                agentAction.mutate("terminate");
+              }}
+            >
+              Terminate agent
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {showStatus && (
         <span className="hidden sm:inline">
           <AgentStatusBadge status={agent.status} />
@@ -443,8 +488,8 @@ export function AgentActionButtons({
           <button
             className="flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50"
             onClick={() => {
-              resetTaskSession.mutate();
               setMoreOpen(false);
+              setResetConfirmOpen(true);
             }}
           >
             <RotateCcw className="h-3 w-3" />
@@ -455,8 +500,7 @@ export function AgentActionButtons({
               className="flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50 text-destructive"
               onClick={() => {
                 setMoreOpen(false);
-                if (onTerminateSuccess && !confirmNavigationStart(agentActionStartedDirtyRef)) return;
-                agentAction.mutate("terminate");
+                setTerminateConfirmOpen(true);
               }}
             >
               <Trash2 className="h-3 w-3" />

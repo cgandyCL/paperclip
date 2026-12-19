@@ -138,7 +138,9 @@ async function authorizeUpgrade(
 
   // Browser board context has no bearer token in local_trusted and authenticated modes.
   if (!token) {
-    if (opts.deploymentMode === "local_trusted") {
+    // DUM-3289: Only grant implicit board access when the opt-in flag is set.
+    const allowImplicitBoard = process.env.PAPERCLIP_ALLOW_IMPLICIT_LOCAL_BOARD === "true";
+    if (opts.deploymentMode === "local_trusted" && allowImplicitBoard) {
       return {
         companyId,
         actorType: "board",

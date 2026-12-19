@@ -10,7 +10,7 @@ import type {
   EnvSecretRefBinding,
   Environment,
 } from "@paperclipai/shared";
-import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, supportedEnvironmentDriversForAdapter, isValidBrowserCode, ADAPTER_AUTH_MISSING_CHECK_CODE } from "@paperclipai/shared";
+import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, AGENT_ROLES, supportedEnvironmentDriversForAdapter, isValidBrowserCode, ADAPTER_AUTH_MISSING_CHECK_CODE } from "@paperclipai/shared";
 import type { AdapterModel } from "../api/agents";
 import { agentsApi } from "../api/agents";
 import { ApiError } from "../api/client";
@@ -29,7 +29,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { FolderOpen, Heart, ChevronDown, X, Copy, Check, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import { FolderOpen, Heart, ChevronDown, X, Copy, Check, ExternalLink, Loader2, TriangleAlert, Shield } from "lucide-react";
 import { asBoolean, asFiniteNumber, asObject, cn } from "../lib/utils";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
@@ -50,7 +50,9 @@ import {
   DraftNumberInput,
   help,
   adapterLabels,
+  roleLabels,
 } from "./agent-config-primitives";
+import { AgentIcon, AgentIconPicker } from "./AgentIconPicker";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { defaultCreateValues } from "./agent-config-defaults";
 import { getUIAdapter } from "../adapters";
@@ -341,6 +343,7 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
 
   // ---- Edit mode: overlay for dirty tracking ----
   const [overlay, setOverlay] = useState<AgentConfigOverlay>(emptyOverlay);
+  const [roleEditOpen, setRoleEditOpen] = useState(false);
   const agentRef = useRef<Agent | null>(null);
 
   // Clear overlay when agent data refreshes (after save)
@@ -1378,6 +1381,49 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                 placeholder="e.g. VP of Engineering"
               />
             </Field>
+            <Field label="Icon">
+              <AgentIconPicker
+                value={eff("identity", "icon", props.agent.icon)}
+                onChange={(name) => mark("identity", "icon", name)}
+              >
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-2 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/50 transition-colors"
+                >
+                  <AgentIcon icon={eff("identity", "icon", props.agent.icon)} className="h-4 w-4 text-muted-foreground" />
+                  Change icon
+                </button>
+              </AgentIconPicker>
+            </Field>
+            <Field label="Role" hint={help.role} htmlFor="agent-identity-role">
+              <Popover open={roleEditOpen} onOpenChange={setRoleEditOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    id="agent-identity-role"
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/50 transition-colors"
+                  >
+                    <Shield className="h-3 w-3 text-muted-foreground" />
+                    {roleLabels[eff("identity", "role", props.agent.role)] ?? eff("identity", "role", props.agent.role)}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-36 p-1" align="start">
+                  {AGENT_ROLES.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={cn(
+                        "flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50",
+                        r === eff("identity", "role", props.agent.role) && "bg-accent",
+                      )}
+                      onClick={() => { mark("identity", "role", r); setRoleEditOpen(false); }}
+                    >
+                      {roleLabels[r] ?? r}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            </Field>
             <Field label="Reports to" hint={help.reportsTo}>
               <ReportsToPicker
                 agents={companyAgents}
@@ -1400,6 +1446,15 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                   });
                   return asset.contentPath;
                 }}
+              />
+            </Field>
+            <Field label="Monthly budget (USD)" hint={help.budgetMonthlyCents}>
+              <DraftNumberInput
+                value={Math.round(eff("identity", "budgetMonthlyCents", props.agent.budgetMonthlyCents ?? 0) / 100)}
+                onCommit={(dollars) => mark("identity", "budgetMonthlyCents", Math.max(0, Math.round(dollars * 100)))}
+                min={0}
+                className={inputClass}
+                placeholder="0 (no limit)"
               />
             </Field>
             {isLocal && !props.hidePromptTemplate && (

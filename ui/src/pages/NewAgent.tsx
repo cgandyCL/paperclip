@@ -18,6 +18,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Shield } from "lucide-react";
+import { AgentIcon, AgentIconPicker } from "../components/AgentIconPicker";
 import { cn, agentUrl } from "../lib/utils";
 import { roleLabels } from "../components/agent-config-primitives";
 import {
@@ -73,6 +74,7 @@ export function NewAgent() {
 
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
+  const [icon, setIcon] = useState<string | null>(null);
   const [role, setRole] = useState("general");
   const [reportsTo, setReportsTo] = useState<string | null>(null);
   const [configValues, setConfigValues] = useState<CreateConfigValues>(defaultCreateValues);
@@ -181,6 +183,7 @@ export function NewAgent() {
         name,
         effectiveRole,
         title,
+        icon,
         reportsTo,
         selectedSkillKeys,
         configValues,
@@ -265,6 +268,7 @@ export function NewAgent() {
           <input
             className="w-full text-lg font-semibold bg-transparent outline-none placeholder:text-muted-foreground/50"
             placeholder="Agent name"
+            aria-label="Agent name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoFocus
@@ -276,13 +280,24 @@ export function NewAgent() {
           <input
             className="w-full bg-transparent outline-none text-sm text-muted-foreground placeholder:text-muted-foreground/40"
             placeholder="Title (e.g. VP of Engineering)"
+            aria-label="Agent title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
 
-        {/* Property chips: Role + Reports To */}
+        {/* Property chips: Icon + Role + Reports To */}
         <div className="flex items-center gap-1.5 px-4 py-2 border-t border-border flex-wrap">
+          <AgentIconPicker value={icon} onChange={setIcon}>
+            <button
+              type="button"
+              aria-label="Choose agent icon"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/50 transition-colors"
+            >
+              <AgentIcon icon={icon} className="h-3.5 w-3.5 text-muted-foreground" />
+              Icon
+            </button>
+          </AgentIconPicker>
           <Popover open={roleOpen} onOpenChange={setRoleOpen}>
             <PopoverTrigger asChild>
               <button
